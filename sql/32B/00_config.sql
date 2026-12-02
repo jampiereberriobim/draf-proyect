@@ -1,0 +1,5 @@
+-- 32B_VAL | Parámetros de referencia de la consulta original
+-- Consulta original: 32b1.sql
+-- Rango aplicado actualmente: 2026-07-01 a 2026-07-31
+-- Los paths S3 y las fechas se conservan literalmente para facilitar la comparación.
+-- Ejecutar todos los archivos en la MISMA sesión/conexión DuckDB (tablas TEMP).
