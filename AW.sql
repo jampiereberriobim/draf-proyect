@@ -2,8 +2,8 @@ CREATE OR REPLACE VIEW "vw_master_transactions_mdw_final" AS
 WITH
   limites AS (
    SELECT
-     DATE_ADD('day', 0, current_date) fecha_inicio
-   , current_date fecha_fin
+     DATE '2026-12-01' fecha_inicio
+   , DATE '2026-12-22' fecha_fin
 
 ) 
 , interop_errors AS (
@@ -11,9 +11,10 @@ WITH
      e.id_transaction_pdp
    , MAX(e.error_code) error_code
    FROM
-     (interop_trx_error_part e
+     ("pdp-analytics-silver-qa"."payments-interop-trx-error" e
    CROSS JOIN limites l)
-   WHERE (((e.year > YEAR(l.fecha_inicio)) OR ((e.year = YEAR(l.fecha_inicio)) AND ((e.month > MONTH(l.fecha_inicio)) OR ((e.month = MONTH(l.fecha_inicio)) AND (e.day >= DAY(l.fecha_inicio)))))) AND ((e.year < YEAR(l.fecha_fin)) OR ((e.year = YEAR(l.fecha_fin)) AND ((e.month < MONTH(l.fecha_fin)) OR ((e.month = MONTH(l.fecha_fin)) AND (e.day <= DAY(l.fecha_fin)))))))
+   WHERE e.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND e.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
    GROUP BY e.id_transaction_pdp
 ) 
 , fiat_errors AS (
@@ -21,9 +22,10 @@ WITH
      e.id_transaction_pdp
    , MAX(e.error_code) error_code
    FROM
-     (trx_error_fiat_part e
+     ("pdp-analytics-silver-qa"."payments-trx-error-fiat" e
    CROSS JOIN limites l)
-   WHERE (((e.year > YEAR(l.fecha_inicio)) OR ((e.year = YEAR(l.fecha_inicio)) AND ((e.month > MONTH(l.fecha_inicio)) OR ((e.month = MONTH(l.fecha_inicio)) AND (e.day >= DAY(l.fecha_inicio)))))) AND ((e.year < YEAR(l.fecha_fin)) OR ((e.year = YEAR(l.fecha_fin)) AND ((e.month < MONTH(l.fecha_fin)) OR ((e.month = MONTH(l.fecha_fin)) AND (e.day <= DAY(l.fecha_fin)))))))
+   WHERE e.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND e.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
    GROUP BY e.id_transaction_pdp
 ) 
 , interop AS (
@@ -61,17 +63,19 @@ WITH
    , (CASE WHEN (e.error_code IS NOT NULL) THEN 'Fallido' ELSE 'Aprobado' END) estado
    , t.updated_at
    FROM
-     ((interop_trx_part t
+     (("pdp-analytics-silver-qa"."payments-interop-trx" t
    CROSS JOIN limites l)
    LEFT JOIN interop_errors e ON (t.id_transaction_pdp = e.id_transaction_pdp))
-   WHERE (((t.year > YEAR(l.fecha_inicio)) OR ((t.year = YEAR(l.fecha_inicio)) AND ((t.month > MONTH(l.fecha_inicio)) OR ((t.month = MONTH(l.fecha_inicio)) AND (t.day >= DAY(l.fecha_inicio)))))) AND ((t.year < YEAR(l.fecha_fin)) OR ((t.year = YEAR(l.fecha_fin)) AND ((t.month < MONTH(l.fecha_fin)) OR ((t.month = MONTH(l.fecha_fin)) AND (t.day <= DAY(l.fecha_fin)))))))
+   WHERE t.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND t.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , flujo_sesion AS (
    SELECT fs.*
    FROM
-     (flujo_sesion_part fs
+     ("pdp-analytics-silver-qa"."payments-flujo-sesion" fs
    CROSS JOIN limites l)
-   WHERE (((fs.year > YEAR(l.fecha_inicio)) OR ((fs.year = YEAR(l.fecha_inicio)) AND ((fs.month > MONTH(l.fecha_inicio)) OR ((fs.month = MONTH(l.fecha_inicio)) AND (fs.day >= DAY(l.fecha_inicio)))))) AND ((fs.year < YEAR(l.fecha_fin)) OR ((fs.year = YEAR(l.fecha_fin)) AND ((fs.month < MONTH(l.fecha_fin)) OR ((fs.month = MONTH(l.fecha_fin)) AND (fs.day <= DAY(l.fecha_fin)))))))
+   WHERE fs.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND fs.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , fiat AS (
    SELECT
@@ -108,20 +112,22 @@ WITH
    , (CASE WHEN (e.error_code IS NOT NULL) THEN 'Fallido' ELSE 'Aprobado' END) estado
    , t.updated_at
    FROM
-     (((trx_fiat_part t
+     ((("pdp-analytics-silver-qa"."payments-trx-fiat" t
    CROSS JOIN limites l)
    LEFT JOIN fiat_errors e ON (t.id_transaction_pdp = e.id_transaction_pdp))
    LEFT JOIN flujo_sesion fs ON (t.session = fs.session))
-   WHERE (((t.year > YEAR(l.fecha_inicio)) OR ((t.year = YEAR(l.fecha_inicio)) AND ((t.month > MONTH(l.fecha_inicio)) OR ((t.month = MONTH(l.fecha_inicio)) AND (t.day >= DAY(l.fecha_inicio)))))) AND ((t.year < YEAR(l.fecha_fin)) OR ((t.year = YEAR(l.fecha_fin)) AND ((t.month < MONTH(l.fecha_fin)) OR ((t.month = MONTH(l.fecha_fin)) AND (t.day <= DAY(l.fecha_fin)))))))
+   WHERE t.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND t.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , claro_raw AS (
    SELECT
      p.*
    , TRY(JSON_PARSE(REPLACE(p.input_body, '''', '"'))) body_json
    FROM
-     (pdp_payment_claro_part p
+     ("pdp-analytics-silver-qa"."payments-pdp-payment-claro" p
    CROSS JOIN limites l)
-   WHERE (((p.year > YEAR(l.fecha_inicio)) OR ((p.year = YEAR(l.fecha_inicio)) AND ((p.month > MONTH(l.fecha_inicio)) OR ((p.month = MONTH(l.fecha_inicio)) AND (p.day >= DAY(l.fecha_inicio)))))) AND ((p.year < YEAR(l.fecha_fin)) OR ((p.year = YEAR(l.fecha_fin)) AND ((p.month < MONTH(l.fecha_fin)) OR ((p.month = MONTH(l.fecha_fin)) AND (p.day <= DAY(l.fecha_fin)))))))
+   WHERE p.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND p.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , claro AS (
    SELECT
@@ -165,9 +171,10 @@ WITH
      p.*
    , TRY(JSON_PARSE(REPLACE(p.input_body, '''', '"'))) body_json
    FROM
-     (pdp_payment_bitel_part p
+     ("pdp-analytics-silver-qa"."payments-pdp-payment-bitel" p
    CROSS JOIN limites l)
-   WHERE (((p.year > YEAR(l.fecha_inicio)) OR ((p.year = YEAR(l.fecha_inicio)) AND ((p.month > MONTH(l.fecha_inicio)) OR ((p.month = MONTH(l.fecha_inicio)) AND (p.day >= DAY(l.fecha_inicio)))))) AND ((p.year < YEAR(l.fecha_fin)) OR ((p.year = YEAR(l.fecha_fin)) AND ((p.month < MONTH(l.fecha_fin)) OR ((p.month = MONTH(l.fecha_fin)) AND (p.day <= DAY(l.fecha_fin)))))))
+   WHERE p.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND p.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , bitel AS (
    SELECT
@@ -211,9 +218,10 @@ WITH
      p.*
    , TRY(JSON_PARSE(REPLACE(p.input_body, '''', '"'))) body_json
    FROM
-     (pdp_payment_bitel_fiat_part p
+     ("pdp-analytics-silver-qa"."payments-pdp-payment-bitel-fiat" p
    CROSS JOIN limites l)
-   WHERE (((p.year > YEAR(l.fecha_inicio)) OR ((p.year = YEAR(l.fecha_inicio)) AND ((p.month > MONTH(l.fecha_inicio)) OR ((p.month = MONTH(l.fecha_inicio)) AND (p.day >= DAY(l.fecha_inicio)))))) AND ((p.year < YEAR(l.fecha_fin)) OR ((p.year = YEAR(l.fecha_fin)) AND ((p.month < MONTH(l.fecha_fin)) OR ((p.month = MONTH(l.fecha_fin)) AND (p.day <= DAY(l.fecha_fin)))))))
+   WHERE p.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND p.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , bitel_fiat AS (
    SELECT
@@ -257,9 +265,10 @@ WITH
      p.*
    , TRY(JSON_PARSE(REPLACE(p.input_body, '''', '"'))) body_json
    FROM
-     (pdp_payment_movistar_part p
+     ("pdp-analytics-silver-qa"."payments-pdp-payment-movistar" p
    CROSS JOIN limites l)
-   WHERE (((p.year > YEAR(l.fecha_inicio)) OR ((p.year = YEAR(l.fecha_inicio)) AND ((p.month > MONTH(l.fecha_inicio)) OR ((p.month = MONTH(l.fecha_inicio)) AND (p.day >= DAY(l.fecha_inicio)))))) AND ((p.year < YEAR(l.fecha_fin)) OR ((p.year = YEAR(l.fecha_fin)) AND ((p.month < MONTH(l.fecha_fin)) OR ((p.month = MONTH(l.fecha_fin)) AND (p.day <= DAY(l.fecha_fin)))))))
+   WHERE p.created_at >= CAST(l.fecha_inicio AS TIMESTAMP)
+     AND p.created_at < CAST(l.fecha_fin + INTERVAL '1' DAY AS TIMESTAMP)
 ) 
 , movistar AS (
    SELECT
